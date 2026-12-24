@@ -293,11 +293,40 @@ used during exploitation are ~0.5–2 KB each; delete them when done
 (`rm /userdata/cfg/music/<packname>`). Keep `/tmp` (120 MB tmpfs) out of
 persistent storage plans; it wipes on reboot.
 
-## 10. Factory restore
+## 10. Map + position tracking
+
+The robot pushes its cleaning map and traveled path to a receiver whenever
+the map data changes (checked every 60 s via md5 of `Grid.map`,
+`PathAndPos`, `CleanInfo.json` — so updates flow live during a clean and a
+final snapshot lands when it docks).
+
+**Receiver** (homelab k3s): `roidmi-tracker` StatefulSet on the control-plane
+node, hostPath `/var/homelab/roidmi-tracker`, NodePort **30887**. API:
+
+```
+POST /map   body = tar.gz of /tmp/Run/LastRecord   -> maps/<UTC ts>.tar.gz (keep 300)
+POST /pos   body = raw PathAndPos                  -> pos/<UTC ts>.bin   (keep 2000)
+GET /       JSON index of the last 20 of each
+GET /map/   latest map tar.gz
+GET /pos/   latest PathAndPos
+```
+
+`PathAndPos` is the traveled path as packed little-endian coordinate records
+(the app's live map is the same data + `Grid.map`); the robot's current
+position is its last record. `Charger` holds the dock pose. The vendor's own
+live sync pushes the same data to Alibaba OSS via FDS-signed URLs — this
+tracker replaces that with a plain LAN HTTP push.
+
+**Pusher** (robot): `/oem/bin/roidmi-tracker.sh`, launched and kept alive by
+the watchdog (ships inside the pwn.py pack; `SRV` points at the receiver).
+Storage on the receiver: ~0.4 MB per map snapshot; 300 maps ≈ 120 MB.
+
+## 11. Factory restore
 
 ```bash
 # remove the jailbreak
-rm /oem/bin/roidmi-watchdog.sh /oem/bin/roidmi-dnsmasq.conf /oem/bin/pj.hook \
+rm /oem/bin/roidmi-watchdog.sh /oem/bin/roidmi-tracker.sh \
+   /oem/bin/roidmi-dnsmasq.conf /oem/bin/pj.hook \
    /oem/bin/dropbear_key /oem/root/.ssh/authorized_keys /userdata/.ssh/authorized_keys
 head -c 311 /data/bin/parse_json.sh > /tmp/pj && cat /tmp/pj > /data/bin/parse_json.sh
 # undo the dhcpcd nohook patch

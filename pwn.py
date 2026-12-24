@@ -59,8 +59,28 @@ grep -q "^nameserver 127.0.0.1" /userdata/resolv.conf||printf "search lan\\nname
 WATCHDOG_2 = '''while true;do
 ps|grep "busybox inetd"|grep -v grep|grep -q .||(/bin/busybox setsid /bin/busybox inetd -f /tmp/inetd.conf 2>/tmp/inetd.err &)
 ps|grep "dropbear -r"|grep -v grep|grep -q .||/usr/sbin/dropbear -r /oem/bin/dropbear_key -p 22 -E 2>/tmp/dropbear.err &
+ps|grep "roidmi-tracker"|grep -v grep|grep -q .||(/bin/busybox setsid /bin/busybox sh /oem/bin/roidmi-tracker.sh >/dev/null 2>&1 &)
 ps|grep dnsmasq|grep -v grep|grep -q .||/usr/sbin/dnsmasq -C /oem/bin/roidmi-dnsmasq.conf &
 sleep 10
+done
+'''
+
+TRACKER = '''#!/bin/busybox sh
+# push the vacuum map + traveled path to the homelab receiver when they change
+SRV=http://{host}:30887
+LR=/tmp/Run/LastRecord
+LAST=""
+while true; do
+  if [ -f $LR/Grid.map ]; then
+    CUR=$(md5sum $LR/Grid.map $LR/PathAndPos $LR/CleanInfo.json 2>/dev/null | awk "{{printf \\$1}}" | tr -d "\\n")
+    if [ -n "$CUR" ] && [ "$CUR" != "$LAST" ]; then
+      tar czf /tmp/roidmi-track.tar.gz -C /tmp/Run LastRecord 2>/dev/null
+      [ -s /tmp/roidmi-track.tar.gz ] && /usr/bin/curl -s -m 120 -X POST --data-binary @/tmp/roidmi-track.tar.gz "$SRV/map" >/dev/null 2>&1
+      [ -f $LR/PathAndPos ] && /usr/bin/curl -s -m 30 -X POST --data-binary @$LR/PathAndPos "$SRV/pos" >/dev/null 2>&1
+      LAST=$CUR
+    fi
+  fi
+  sleep 60
 done
 '''
 
@@ -69,7 +89,7 @@ def b64(s: str) -> str:
     return base64.b64encode(s.encode()).decode()
 
 
-def make_pack(upstream: str) -> bytes:
+def make_pack(upstream: str, host: str) -> bytes:
     """Pack = tar.gz the robot extracts with `tar -zxf <pack> -C /`.
 
     Members land at their absolute paths: the watchdog, the dnsmasq blackhole
@@ -89,6 +109,8 @@ def make_pack(upstream: str) -> bytes:
             tf.addfile(ti, io.BytesIO(data))
         add("oem/bin/roidmi-watchdog.sh",
             (WATCHDOG_1 + WATCHDOG_2).encode(), 0o755)
+        add("oem/bin/roidmi-tracker.sh",
+            TRACKER.format(host=host).encode(), 0o755)
         add("oem/bin/roidmi-dnsmasq.conf", dnsmasq_conf.encode())
         add("oem/bin/pj.hook", HOOK_TAIL.encode())
     return buf.getvalue()
@@ -250,7 +272,7 @@ def main():
     # dnsmasq forwarder guess; k0 then verifies/corrects it and we re-serve
     # with the right pack if the guess was wrong.
     guess = args.dns_upstream or re.sub(r"\.\d+$", ".1", args.robot)
-    srv = PackServer(make_pack(guess), pub, ARGS.port)
+    srv = PackServer(make_pack(guess, host), pub, ARGS.port)
     srv.start()
     print(f"pack server on {host}:{ARGS.port}")
 
@@ -280,7 +302,7 @@ def main():
         if upstream != guess:
             srv.stop()
             time.sleep(1)
-            srv = PackServer(make_pack(upstream), pub, ARGS.port)
+            srv = PackServer(make_pack(upstream, host), pub, ARGS.port)
             srv.start()
             time.sleep(1)
     print(f"pack server on {host}:{ARGS.port}")
