@@ -185,6 +185,10 @@ you need must fit, and the payload must be arranged so truncation is harmless:
   400s on that, so serve the pack with a lenient request-line parser (take
   everything between `GET ` and the trailing ` HTTP/1.1` as the path). Clean
   GETs matter: they're what puts the pack on disk for `tar -C /` extraction.
+  Python gotcha: `BaseHTTPRequestHandler.handle_one_request()` pre-reads the
+  request line into `self.raw_requestline` — read that field, don't
+  `readline()` again in your `parse_request()` override, or you parse the
+  first *header* as the request line.
   (`${IFS}`-as-space-substitution also works if you'd rather not touch the
   server, but it burns ~4 bytes per space against the 203-char budget.)
 - Raw single quotes are fine; a backslash before `>` silently kills the

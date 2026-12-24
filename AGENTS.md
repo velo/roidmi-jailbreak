@@ -52,8 +52,12 @@ into a ~256-byte buffer and truncates. `<NAME>` starts at char 53 →
    short enough that parenthesized segments close before char 203, or
    put them early.
 4. **Raw spaces are fine** in Names (the pack server parses the robot's
-   space-riddled download request line leniently). What actually matters:
-   clean GETs put the pack on disk. Raw `'` ok;
+   space-riddled download request line leniently). Gotcha: Python's
+   `BaseHTTPRequestHandler.handle_one_request()` pre-reads the request line
+   into `self.raw_requestline` before calling `parse_request()` — read that,
+   don't `readline()` again, or you parse the first *header* as the request
+   line (that bug made `/pub` serve the pack, bricking `authorized_keys`).
+   What matters: clean GETs put the pack on disk. Raw `'` ok;
    `\>` silently kills the segment. (`${IFS}` still works but costs ~4
    bytes per space against the budget.)
 5. Whole miio action packet < ~1280 bytes.
