@@ -95,10 +95,18 @@ def make_pack(upstream: str) -> bytes:
 
 
 class PackServer(threading.Thread):
-    def __init__(self, pack: bytes, pub: str):
+    def __init__(self, pack: bytes, pub: str, port: int):
         super().__init__(daemon=True)
         self.pack = pack
         self.pub = pub.encode()
+        self.port = port
+        self.httpd = None
+
+    def stop(self):
+        if self.httpd:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
 
     def run(self):
         pack, pub = self.pack, self.pub
@@ -109,12 +117,21 @@ class PackServer(threading.Thread):
             # parse it leniently: everything between "GET " and the trailing
             # " HTTP/1.1" is the path.
             def parse_request(self):
-                line = self.rfile.readline(65537).decode("latin-1").strip()
+                # NB: handle_one_request() already read the request line into
+                # self.raw_requestline before calling us — don't readline()
+                # again or we'd parse the first header as the request line.
+                raw = getattr(self, "raw_requestline", None) \
+                    or self.rfile.readline(65537)
+                line = raw.decode("latin-1").strip()
                 if not line:
                     return False
                 self.requestline = line
-                self.path = line.split(" ", 1)[1].rsplit(" HTTP/", 1)[0] \
+                p = line.split(" ", 1)[1].rsplit(" HTTP/", 1)[0] \
                     if " " in line else "/"
+                # absolute-form URIs (GET http://host:port/pub HTTP/1.1)
+                if "://" in p:
+                    p = "/" + p.split("/", 3)[-1] if p.count("/") >= 3 else "/"
+                self.path = p
                 self.command = "GET"
                 self.request_version = "HTTP/1.1"
                 self.close_connection = True
@@ -136,9 +153,10 @@ class PackServer(threading.Thread):
                 pass
 
         try:
-            ThreadingHTTPServer(("0.0.0.0", ARGS.port), H).serve_forever()
+            self.httpd = ThreadingHTTPServer(("0.0.0.0", self.port), H)
+            self.httpd.serve_forever()
         except OSError:
-            print(f"port {ARGS.port} already served by something else; using it")
+            print(f"port {self.port} already served by something else; using it")
 
 
 def local_ip_for(robot: str) -> str:
@@ -226,6 +244,16 @@ def main():
 
     rb = Robot(args.robot, token, host)
 
+    # The pack server must be LISTENING before any fire: the robot's handler
+    # downloads <Url><Name> first and aborts the whole apply silently on
+    # connection-refused. Start it up front with the subnet-.1 gateway as the
+    # dnsmasq forwarder guess; k0 then verifies/corrects it and we re-serve
+    # with the right pack if the guess was wrong.
+    guess = args.dns_upstream or re.sub(r"\.\d+$", ".1", args.robot)
+    srv = PackServer(make_pack(guess), pub, ARGS.port)
+    srv.start()
+    print(f"pack server on {host}:{ARGS.port}")
+
     # k0: discover the robot's default gateway (dnsmasq upstream). resolv.conf may
     # already point at our own blackhole dnsmasq on re-runs, and the busybox here
     # has no `ip` applet, so use netstat -rn.
@@ -245,13 +273,16 @@ def main():
             time.sleep(20)
         time.sleep(25)
     if not upstream:
-        # last resort: the gateway is almost always the robot's subnet .1
-        upstream = re.sub(r"\.\d+$", ".1", args.robot)
+        upstream = guess
         print(f"[k0] could not read gateway, assuming {upstream}")
     else:
         print(f"[k0] dns upstream: {upstream}")
-
-    PackServer(make_pack(upstream), pub).start()
+        if upstream != guess:
+            srv.stop()
+            time.sleep(1)
+            srv = PackServer(make_pack(upstream), pub, ARGS.port)
+            srv.start()
+            time.sleep(1)
     print(f"pack server on {host}:{ARGS.port}")
 
     # Name budget: the robot's system() command is
