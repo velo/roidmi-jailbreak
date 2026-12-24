@@ -296,7 +296,7 @@ persistent storage plans; it wipes on reboot.
 ## 10. Map + position tracking
 
 The robot pushes its cleaning map and traveled path to a receiver whenever
-the map data changes (checked every 60 s via md5 of `Grid.map`,
+the map data changes (checked every 3 s via md5 of `Grid.map`,
 `PathAndPos`, `CleanInfo.json` — so updates flow live during a clean and a
 final snapshot lands when it docks).
 
@@ -306,8 +306,8 @@ StatefulSet, bare host, whatever). Snapshots are stored on disk under a
 data directory of your choice. API:
 
 ```
-POST /map   body = tar.gz of /tmp/Run/LastRecord   -> maps/<UTC ts>.tar.gz (keep 300)
-POST /pos   body = raw PathAndPos                  -> pos/<UTC ts>.bin   (keep 2000)
+POST /map   body = tar.gz of /tmp/Run/LastRecord   -> maps/<UTC ts>.tar.gz (keep 1500)
+POST /pos   body = raw PathAndPos                  -> pos/<UTC ts>.bin   (keep 4000)
 GET /       JSON index of the last 20 of each
 GET /map/   latest map tar.gz
 GET /pos/   latest PathAndPos
@@ -321,7 +321,7 @@ tracker replaces that with a plain LAN HTTP push.
 
 **Pusher** (robot): `/oem/bin/roidmi-tracker.sh`, launched and kept alive by
 the watchdog (ships inside the pwn.py pack; `SRV` points at the receiver).
-Storage on the receiver: ~0.4 MB per map snapshot; 300 maps ≈ 120 MB.
+Storage on the receiver: ~0.4 MB per map snapshot; 1500 maps ≈ 600 MB.
 
 ## 11. Factory restore
 

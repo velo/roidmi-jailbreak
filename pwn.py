@@ -67,7 +67,7 @@ done
 
 TRACKER = '''#!/bin/busybox sh
 # push the vacuum map + traveled path to the LAN receiver when they change
-SRV=http://{host}:30887
+SRV={srv}
 LR=/tmp/Run/LastRecord
 LAST=""
 while true; do
@@ -80,7 +80,7 @@ while true; do
       LAST=$CUR
     fi
   fi
-  sleep 60
+  sleep 3
 done
 '''
 
@@ -89,7 +89,10 @@ def b64(s: str) -> str:
     return base64.b64encode(s.encode()).decode()
 
 
-def make_pack(upstream: str, host: str) -> bytes:
+DEFAULT_SRV = "roidmi-tracker.marvinformatics.com"
+
+
+def make_pack(upstream: str, host: str, srv: str = DEFAULT_SRV) -> bytes:
     """Pack = tar.gz the robot extracts with `tar -zxf <pack> -C /`.
 
     Members land at their absolute paths: the watchdog, the dnsmasq blackhole
@@ -110,7 +113,7 @@ def make_pack(upstream: str, host: str) -> bytes:
         add("oem/bin/roidmi-watchdog.sh",
             (WATCHDOG_1 + WATCHDOG_2).encode(), 0o755)
         add("oem/bin/roidmi-tracker.sh",
-            TRACKER.format(host=host).encode(), 0o755)
+            TRACKER.format(srv=srv).encode(), 0o755)
         add("oem/bin/roidmi-dnsmasq.conf", dnsmasq_conf.encode())
         add("oem/bin/pj.hook", HOOK_TAIL.encode())
     return buf.getvalue()
@@ -246,6 +249,8 @@ def main():
     ap.add_argument("--token-file", required=True, help="file with the miio token")
     ap.add_argument("--host", default=None, help="attacker IP (auto-detected)")
     ap.add_argument("--port", type=int, default=8099, help="pack server port")
+    ap.add_argument("--srv", default=DEFAULT_SRV,
+                    help="tracker receiver host:port the robot POSTs to")
     ap.add_argument("--ssh-key", default="~/.ssh/roidmi_rsa",
                     help="RSA client key (created if missing)")
     ap.add_argument("--ssh-port", type=int, default=22)
@@ -272,7 +277,7 @@ def main():
     # dnsmasq forwarder guess; k0 then verifies/corrects it and we re-serve
     # with the right pack if the guess was wrong.
     guess = args.dns_upstream or re.sub(r"\.\d+$", ".1", args.robot)
-    srv = PackServer(make_pack(guess, host), pub, ARGS.port)
+    srv = PackServer(make_pack(guess, host, ARGS.srv), pub, ARGS.port)
     srv.start()
     print(f"pack server on {host}:{ARGS.port}")
 
@@ -302,7 +307,7 @@ def main():
         if upstream != guess:
             srv.stop()
             time.sleep(1)
-            srv = PackServer(make_pack(upstream, host), pub, ARGS.port)
+            srv = PackServer(make_pack(upstream, host, ARGS.srv), pub, ARGS.port)
             srv.start()
             time.sleep(1)
     print(f"pack server on {host}:{ARGS.port}")
