@@ -263,7 +263,8 @@ def main():
         ("k5b", f"k5b;echo${{IFS}}==K5B==>{VOICE_CONF};"
                 "W=/oem/bin/roidmi-watchdog.sh;"
                 "ps|grep${{IFS}}$W|grep${{IFS}}-v${{IFS}}grep|grep${{IFS}}-q${{IFS}}.||"
-                "(setsid${{IFS}}/bin/busybox${{IFS}}sh${{IFS}}$W${{IFS}}>/dev/null${{IFS}}2>&1${{IFS}}&);#",
+                "(/bin/busybox${{IFS}}setsid${{IFS}}/bin/busybox${{IFS}}sh${{IFS}}$W"
+                "${{IFS}}>/dev/null${{IFS}}2>&1${{IFS}}&);#",
          "==K5B=="),
         ("k6", f"k6;echo${{IFS}}==K6==>{VOICE_CONF};"
                "cp${{IFS}}/userdata/cfg/music/default/girl_en${{IFS}}/userdata/cfg/music/girl_en;"
