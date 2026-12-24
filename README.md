@@ -300,8 +300,10 @@ the map data changes (checked every 60 s via md5 of `Grid.map`,
 `PathAndPos`, `CleanInfo.json` — so updates flow live during a clean and a
 final snapshot lands when it docks).
 
-**Receiver** (homelab k3s): `roidmi-tracker` StatefulSet on the control-plane
-node, hostPath `/var/homelab/roidmi-tracker`, NodePort **30887**. API:
+**Receiver**: any small HTTP listener on port **30887** (the reference one is
+a ~70-line Python stdlib server, deployable anywhere on the LAN — k3s
+StatefulSet, bare host, whatever). Snapshots are stored on disk under a
+data directory of your choice. API:
 
 ```
 POST /map   body = tar.gz of /tmp/Run/LastRecord   -> maps/<UTC ts>.tar.gz (keep 300)

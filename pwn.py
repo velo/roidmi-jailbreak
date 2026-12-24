@@ -66,7 +66,7 @@ done
 '''
 
 TRACKER = '''#!/bin/busybox sh
-# push the vacuum map + traveled path to the homelab receiver when they change
+# push the vacuum map + traveled path to the LAN receiver when they change
 SRV=http://{host}:30887
 LR=/tmp/Run/LastRecord
 LAST=""
