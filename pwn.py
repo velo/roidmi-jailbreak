@@ -112,6 +112,7 @@ class PackServer(threading.Thread):
                 line = self.rfile.readline(65537).decode("latin-1").strip()
                 if not line:
                     return False
+                self.requestline = line
                 self.path = line.split(" ", 1)[1].rsplit(" HTTP/", 1)[0] \
                     if " " in line else "/"
                 self.command = "GET"
@@ -230,9 +231,9 @@ def main():
     # has no `ip` applet, so use netstat -rn.
     upstream = args.dns_upstream
     if not upstream:
-        for attempt in range(3):
+        for attempt in range(5):
             rb.fire(f"k0;netstat -rn>{VOICE_CONF};#")
-            for _ in range(12):
+            for _ in range(18):
                 time.sleep(5)
                 m = re.search(r"^0\.0\.0\.0\s+(\S+)", rb.read_conf(), re.M)
                 if m:
@@ -241,11 +242,12 @@ def main():
             if upstream:
                 break
             print(f"[k0] attempt {attempt + 1} got nothing, pausing")
-            time.sleep(30)
+            time.sleep(20)
         time.sleep(25)
     if not upstream:
-        upstream = "192.168.1.1"
-        print(f"[k0] could not read gateway, falling back to {upstream}")
+        # last resort: the gateway is almost always the robot's subnet .1
+        upstream = re.sub(r"\.\d+$", ".1", args.robot)
+        print(f"[k0] could not read gateway, assuming {upstream}")
     else:
         print(f"[k0] dns upstream: {upstream}")
 
