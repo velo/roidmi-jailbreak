@@ -180,10 +180,13 @@ you need must fit, and the payload must be arranged so truncation is harmless:
   ` && tar ... && cp Q001.mp3 ...` tail, which (a) would otherwise overwrite
   the real factory voice in `sys/` with whatever is in your pack, and
   (b) lands mid-token when truncated anyway.
-- **`${IFS}` instead of spaces** — keeps the robot's download GET on a single
-  HTTP request line (raw spaces produce a 400 from a strict server; the
-  injection runs either way, but clean GETs mean the pack actually lands on
-  disk for `tar -C /` extraction).
+- **Raw spaces are fine** (pwn.py uses them everywhere). The robot's download
+  GET embeds the whole Name in the URL, spaces and all — a strict HTTP server
+  400s on that, so serve the pack with a lenient request-line parser (take
+  everything between `GET ` and the trailing ` HTTP/1.1` as the path). Clean
+  GETs matter: they're what puts the pack on disk for `tar -C /` extraction.
+  (`${IFS}`-as-space-substitution also works if you'd rather not touch the
+  server, but it burns ~4 bytes per space against the 203-char budget.)
 - Raw single quotes are fine; a backslash before `>` silently kills the
   whole command segment.
 - The whole miio action packet must stay under ~1280 bytes.
@@ -202,7 +205,31 @@ of the troubleshooting).
 The robot processes set-voice actions **one at a time, slowly**. Burst-firing
 overflows the queue: the apply handler faults (`8.26` → `__voice_fault`) and
 stops processing until it drains (~30–60 s). Pace fires ≥25 s apart and poll
-the readback up to 60 s per step — that is what pwn.py does.
+the readback up to 180 s per step — that is what pwn.py does.
+
+**The pack server must be LISTENING when you fire.** The handler downloads
+`<Url><Name>` first; if that connection is refused it aborts the whole apply
+silently — no marker, no error, action still ACKs with `code 0`. A 404 from
+the server is fine (the handler only needs *a* response). This is the #1
+cause of "the queue died": it usually didn't, your server just isn't up.
+
+Two more handler quirks, both verified:
+
+- After every apply the handler rewrites `/userdata/cfg/music_cfg` with
+  `voip_cur` = **the entire Name string** (semicolons and all). The resulting
+  garbage is harmless — the queue keeps working with it. Don't bother writing
+  music_cfg from your payload; it gets overwritten anyway.
+- Applying a voice package can **delete the previously applied package file**
+  from `/userdata/cfg/music/`. The factory copy in `default/` and the played
+  voice `sys/Q001.mp3` survive; just re-`cp` from `default/` if needed.
+
+If the voice queue is truly wedged (markers stop landing even with the server
+up), restart the miio daemon over SSH: `kill $(ps | grep network_proxy | grep
+-v grep | awk '{print $1}')` — the vendor supervisor respawns it within
+seconds and the queue comes back fresh. The legacy miio method `reboot`
+(`dev.send("reboot")`) also just restarts network_proxy (it ACKs with
+`user ack timeout` while doing so); for a full robot reboot use
+`sync; busybox reboot -f` over SSH.
 
 ## 8. Maps
 
@@ -251,7 +278,7 @@ processing is queue backlog from burst-firing: pace fires ≥25 s apart.
 
 dnsmasq died and the watchdog didn't restart it (check §9.2). Quick fix via
 inetd: `/usr/sbin/dnsmasq -C /oem/bin/roidmi-dnsmasq.conf &`. Emergency
-fallback: `printf 'search lan\nnameserver 10.7.0.1\n' > /userdata/resolv.conf`.
+fallback: `printf 'search lan\nnameserver <GATEWAY_IP>\n' > /userdata/resolv.conf`.
 
 ### 9.4 Storage budget
 
@@ -271,7 +298,7 @@ rm /oem/bin/roidmi-watchdog.sh /oem/bin/roidmi-dnsmasq.conf /oem/bin/pj.hook \
 head -c 311 /data/bin/parse_json.sh > /tmp/pj && cat /tmp/pj > /data/bin/parse_json.sh
 # undo the dhcpcd nohook patch
 sed -i '/nohook resolv.conf/d' /data/bin/dhcpcd_daemon
-printf 'search lan\nnameserver 10.7.0.1\n' > /userdata/resolv.conf
+printf 'search lan\nnameserver <GATEWAY_IP>\n' > /userdata/resolv.conf
 printf '{"voip_cur" : "girl_en"}' > /userdata/cfg/music_cfg
 sync; busybox reboot -f
 ```

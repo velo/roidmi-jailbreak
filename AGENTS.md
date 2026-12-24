@@ -51,11 +51,19 @@ into a ~256-byte buffer and truncates. `<NAME>` starts at char 53 →
    `-c` string up front; any syntax error = nothing runs). Keep Names
    short enough that parenthesized segments close before char 203, or
    put them early.
-4. `${IFS}` instead of spaces (keeps the robot's download GET on one
-   HTTP request line so the pack actually lands on disk). Raw `'` ok;
-   `\>` silently kills the segment.
+4. **Raw spaces are fine** in Names (the pack server parses the robot's
+   space-riddled download request line leniently). What actually matters:
+   clean GETs put the pack on disk. Raw `'` ok;
+   `\>` silently kills the segment. (`${IFS}` still works but costs ~4
+   bytes per space against the budget.)
 5. Whole miio action packet < ~1280 bytes.
 6. miio `send("action")` returns a dict `{'code': 0}` — not a list.
+7. **The pack server must be listening** when you fire — connection-refused
+   makes the handler abort the apply silently (action still ACKs `code 0`).
+   A 404 response is fine.
+8. **Markers must be unique per step AND per run** — voice.conf persists, and
+   steps whose markers collapse to the same string verify against each other's
+   echoes (that bug once made every step "pass" without running).
 
 ## Robot facts worth knowing
 
@@ -77,9 +85,13 @@ into a ~256-byte buffer and truncates. `<NAME>` starts at char 53 →
   different domain, still works.
 - Maps: `/tmp/Run/LastRecord/` (Grid.map, Binary.map, AreaSetting,
   CleanInfo.json), rebuilt/restored at boot, persists across reboots.
-- Voice state: `/userdata/cfg/music_cfg` holds `{"voip_cur": ...}`;
-  `__voice_fault` in it is a stale cosmetic value — actions keep
-  processing, don't branch on it. Factory voice = `girl_en`.
+- Voice state: `/userdata/cfg/music_cfg` holds `{"voip_cur": ...}`; after
+  every set-voice apply the handler rewrites it with `voip_cur` = the whole
+  Name string (garbage, harmless). `__voice_fault` in it is a stale cosmetic
+  value — actions keep processing, don't branch on it. Factory voice =
+  `girl_en` (kept in `default/`; applying a package can delete the applied
+  copy from `music/`, re-cp from `default/`). A truly wedged voice queue:
+  kill `network_proxy` over SSH, the supervisor respawns it.
 - Reboot: `sync; busybox reboot -f` (`reboot` in PATH is a dangling
   systemctl symlink).
 
